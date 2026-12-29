@@ -36,7 +36,7 @@
       maxMisses: 4,
       timeLimit: null, // untimed tutorial
       spawnInterval: 2.35,
-      lightDuration: 11.0,
+      lightDuration: 12.0,
       belts: [
         { y: 200, h: 46, speed: 60, dir: 1, scroll: 0, flash: 0 },
         { y: 380, h: 46, speed: 60, dir: -1, scroll: 0, flash: 0 }
@@ -596,6 +596,7 @@
       // Miss only when light fades completely
       if (s.light <= 0) {
         addParticles(Math.max(PAGE.x, Math.min(PAGE.x + PAGE.w, s.x)), s.y, "#4d382b", 10, 75);
+        beltRespawnTimers[s.beltIndex] = 1.0;
         silhouettes.splice(i, 1);
         stats.misses += 1;
         if (stats.misses >= activeLevel.maxMisses) {
@@ -872,12 +873,16 @@
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Fading light progress ring at exact silhouette radius
-      ctx.strokeStyle = l < 0.3 ? "#a6242f" : "#e5bc55";
-      ctx.lineWidth = 2.4;
+      // Glowing light ring that shrinks as the light fades
+      var ringR = Math.max(4, (s.radius + 4) * l);
+      ctx.strokeStyle = l < 0.3 ? "#a6242f" : "#ffe07d";
+      ctx.lineWidth = 2.6;
+      ctx.shadowColor = l < 0.3 ? "rgba(166, 36, 47, 0.7)" : "rgba(255, 224, 125, 0.85)";
+      ctx.shadowBlur = 10 * l;
       ctx.beginPath();
-      ctx.arc(0, 0, s.radius + 3, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * l);
+      ctx.arc(0, 0, ringR, 0, Math.PI * 2);
       ctx.stroke();
+      ctx.shadowBlur = 0;
       ctx.restore();
     }
   }
