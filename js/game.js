@@ -181,7 +181,7 @@
       light: 1.0,
       fadeRate: 1 / activeLevel.lightDuration,
       captured: false,
-      style: Math.floor(Math.random() * 3), // 0: scholar, 1: bird, 2: lantern-bearer
+      style: Math.floor(Math.random() * 5), // 0: dragon, 1: knight, 2: owl, 3: ship, 4: crown
       bobPhase: Math.random() * Math.PI * 2
     });
   }
@@ -522,15 +522,16 @@
   }
 
   function drawParchmentBackground() {
-    var grad = ctx.createRadialGradient(WIDTH * 0.5, HEIGHT * 0.5, 60, WIDTH * 0.5, HEIGHT * 0.5, 620);
-    grad.addColorStop(0, "#f4e6c4");
-    grad.addColorStop(0.68, "#e6cfa0");
-    grad.addColorStop(1, "#c8a770");
+    // Aged parchment base
+    var grad = ctx.createRadialGradient(WIDTH * 0.5, HEIGHT * 0.5, 50, WIDTH * 0.5, HEIGHT * 0.5, 640);
+    grad.addColorStop(0, "#f5e7c3");
+    grad.addColorStop(0.62, "#e5cc99");
+    grad.addColorStop(1, "#c29c60");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, WIDTH, HEIGHT);
 
     // Subtle ruled folio lines
-    ctx.strokeStyle = "rgba(122, 86, 44, 0.09)";
+    ctx.strokeStyle = "rgba(122, 82, 38, 0.1)";
     ctx.lineWidth = 1;
     for (var y = PAGE.y + 18; y < PAGE.y + PAGE.h; y += 28) {
       ctx.beginPath();
@@ -539,32 +540,66 @@
       ctx.stroke();
     }
 
-    // Illuminated double border
-    ctx.strokeStyle = "#7a5328";
+    // Decorated royal-blue & deep-red illuminated outer margin
+    ctx.strokeStyle = "#1d3a6e"; // royal blue
+    ctx.lineWidth = 10;
+    ctx.strokeRect(14, 14, WIDTH - 28, HEIGHT - 28);
+
+    ctx.strokeStyle = "#7c1d26"; // deep red
     ctx.lineWidth = 3;
-    ctx.strokeRect(22, 22, WIDTH - 44, HEIGHT - 44);
-    ctx.strokeStyle = "#c9973e";
-    ctx.lineWidth = 1.5;
+    ctx.strokeRect(24, 24, WIDTH - 48, HEIGHT - 48);
+
+    ctx.strokeStyle = "#d4a644"; // gold leaf
+    ctx.lineWidth = 2;
     ctx.strokeRect(30, 30, WIDTH - 60, HEIGHT - 60);
 
     // Inner manuscript frame
-    ctx.strokeStyle = "rgba(92, 60, 28, 0.45)";
+    ctx.strokeStyle = "#5a3a18";
     ctx.lineWidth = 1.5;
     ctx.strokeRect(PAGE.x, PAGE.y, PAGE.w, PAGE.h);
+    ctx.strokeStyle = "rgba(212, 166, 68, 0.65)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(PAGE.x - 4, PAGE.y - 4, PAGE.w + 8, PAGE.h + 8);
 
-    // Corner gilded ornaments
+    // Gold-leaf diamond flourishes along top and bottom borders
+    for (var dx = 110; dx < WIDTH - 100; dx += 90) {
+      var borderYs = [14, HEIGHT - 14];
+      for (var by = 0; by < borderYs.length; by++) {
+        ctx.save();
+        ctx.translate(dx, borderYs[by]);
+        ctx.fillStyle = "#e2b955";
+        ctx.beginPath();
+        ctx.moveTo(0, -5);
+        ctx.lineTo(6, 0);
+        ctx.lineTo(0, 5);
+        ctx.lineTo(-6, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    // Decorated corner illuminated panels (deep red + royal blue + gold leaf)
     var corners = [
-      [30, 30], [WIDTH - 30, 30],
-      [30, HEIGHT - 30], [WIDTH - 30, HEIGHT - 30]
+      [14, 14], [WIDTH - 46, 14],
+      [14, HEIGHT - 46], [WIDTH - 46, HEIGHT - 46]
     ];
     for (var c = 0; c < corners.length; c++) {
-      ctx.fillStyle = "#c9973e";
+      var cx = corners[c][0];
+      var cy = corners[c][1];
+      ctx.fillStyle = "#7c1d26";
+      ctx.fillRect(cx, cy, 32, 32);
+      ctx.strokeStyle = "#e2b955";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(cx + 2, cy + 2, 28, 28);
+      ctx.fillStyle = "#1d3a6e";
       ctx.beginPath();
-      ctx.arc(corners[c][0], corners[c][1], 7, 0, Math.PI * 2);
+      ctx.arc(cx + 16, cy + 16, 9, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = "#5a3a18";
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
+      ctx.fillStyle = "#f2cf72";
+      ctx.beginPath();
+      ctx.arc(cx + 16, cy + 16, 4, 0, Math.PI * 2);
+      ctx.fill();
     }
   }
 
@@ -572,48 +607,144 @@
     if (!activeLevel) return;
     for (var i = 0; i < activeLevel.belts.length; i++) {
       var b = activeLevel.belts[i];
+      var selected = (i === shutter.beltIndex && state === GAME_STATE.PLAYING);
 
-      // Belt track
-      ctx.fillStyle = b.flash > 0 ? "#8a5a26" : "#3f2e1f";
+      // Aged parchment ribbon belt
+      var bg = ctx.createLinearGradient(0, b.y, 0, b.y + b.h);
+      if (b.flash > 0) {
+        bg.addColorStop(0, "#f5d788");
+        bg.addColorStop(0.5, "#d8a446");
+        bg.addColorStop(1, "#a67024");
+      } else {
+        bg.addColorStop(0, "#e6cf9e");
+        bg.addColorStop(0.5, "#d3b57c");
+        bg.addColorStop(1, "#b89358");
+      }
+      ctx.fillStyle = bg;
       ctx.fillRect(PAGE.x, b.y, PAGE.w, b.h);
 
-      // Gold-leaf top/bottom trim
-      ctx.fillStyle = b.flash > 0 ? "#f8db84" : "#b88a44";
+      // Gold leaf & royal blue trim
+      ctx.fillStyle = selected ? "#f4d274" : "#c79a3e";
       ctx.fillRect(PAGE.x, b.y, PAGE.w, 3);
       ctx.fillRect(PAGE.x, b.y + b.h - 3, PAGE.w, 3);
 
-      // Scrolling directional chevrons
+      // Deep red dashed stitching along the belt
       ctx.save();
       ctx.beginPath();
       ctx.rect(PAGE.x, b.y, PAGE.w, b.h);
       ctx.clip();
 
-      var spacing = 52;
+      var spacing = 48;
       var offset = ((b.scroll % spacing) + spacing) % spacing;
-      ctx.strokeStyle = b.flash > 0 ? "rgba(255, 232, 160, 0.9)" : "rgba(232, 194, 118, 0.42)";
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = b.flash > 0 ? "#7c1d26" : "rgba(124, 29, 38, 0.55)";
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([7, 7]);
+      ctx.beginPath();
+      ctx.moveTo(PAGE.x - spacing + offset, b.y + 7);
+      ctx.lineTo(PAGE.x + PAGE.w + spacing, b.y + 7);
+      ctx.moveTo(PAGE.x - spacing + offset, b.y + b.h - 7);
+      ctx.lineTo(PAGE.x + PAGE.w + spacing, b.y + b.h - 7);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Royal blue directional chevrons
+      ctx.strokeStyle = selected ? "#1d3a6e" : "rgba(29, 58, 110, 0.52)";
+      ctx.lineWidth = 2.2;
       for (var x = PAGE.x - spacing + offset; x < PAGE.x + PAGE.w + spacing; x += spacing) {
         var cy = b.y + b.h * 0.5;
         var tip = 7 * b.dir;
         ctx.beginPath();
-        ctx.moveTo(x - tip, cy - 9);
+        ctx.moveTo(x - tip, cy - 8);
         ctx.lineTo(x + tip, cy);
-        ctx.lineTo(x - tip, cy + 9);
+        ctx.lineTo(x - tip, cy + 8);
         ctx.stroke();
       }
       ctx.restore();
 
-      // Inked rollers on each end
+      // Wax-and-gold rollers at each end
       var rollerEnds = [PAGE.x, PAGE.x + PAGE.w];
       for (var r = 0; r < rollerEnds.length; r++) {
-        ctx.fillStyle = "#5c3d1e";
+        ctx.fillStyle = selected ? "#8f222d" : "#1d3a6e";
         ctx.beginPath();
-        ctx.arc(rollerEnds[r], b.y + b.h * 0.5, b.h * 0.54, 0, Math.PI * 2);
+        ctx.arc(rollerEnds[r], b.y + b.h * 0.5, b.h * 0.52, 0, Math.PI * 2);
         ctx.fill();
-        ctx.strokeStyle = "#d9b061";
-        ctx.lineWidth = 2;
+        ctx.strokeStyle = "#e2b955";
+        ctx.lineWidth = 2.5;
         ctx.stroke();
       }
+    }
+  }
+
+  function drawSilhouetteShape(style) {
+    ctx.beginPath();
+    if (style === 0) {
+      // Dragon: winged coiled silhouette
+      ctx.moveTo(-14, 6);
+      ctx.lineTo(-10, -8);
+      ctx.lineTo(-2, -13);
+      ctx.lineTo(6, -15);
+      ctx.lineTo(12, -10);
+      ctx.lineTo(8, -6);
+      ctx.lineTo(13, 2);
+      ctx.lineTo(6, 10);
+      ctx.lineTo(-6, 11);
+      ctx.closePath();
+      ctx.fill();
+    } else if (style === 1) {
+      // Knight: plumed helm & shield
+      ctx.arc(0, -9, 5.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(-9, 12);
+      ctx.lineTo(-8, -3);
+      ctx.lineTo(8, -3);
+      ctx.lineTo(11, 5);
+      ctx.lineTo(4, 12);
+      ctx.closePath();
+      ctx.fill();
+    } else if (style === 2) {
+      // Owl: horned tufts & perched body
+      ctx.moveTo(-6, -12);
+      ctx.lineTo(-3, -7);
+      ctx.lineTo(3, -7);
+      ctx.lineTo(6, -12);
+      ctx.lineTo(9, -2);
+      ctx.lineTo(7, 11);
+      ctx.lineTo(-7, 11);
+      ctx.lineTo(-9, -2);
+      ctx.closePath();
+      ctx.fill();
+    } else if (style === 3) {
+      // Ship: hull & twin sails
+      ctx.moveTo(-13, 5);
+      ctx.lineTo(13, 5);
+      ctx.lineTo(9, 12);
+      ctx.lineTo(-9, 12);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(-1, 3);
+      ctx.lineTo(-1, -13);
+      ctx.lineTo(9, -2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(-3, 3);
+      ctx.lineTo(-3, -9);
+      ctx.lineTo(-10, 1);
+      ctx.closePath();
+      ctx.fill();
+    } else {
+      // Crown: three-pointed royal silhouette
+      ctx.moveTo(-11, 10);
+      ctx.lineTo(-12, -6);
+      ctx.lineTo(-5, 1);
+      ctx.lineTo(0, -11);
+      ctx.lineTo(5, 1);
+      ctx.lineTo(12, -6);
+      ctx.lineTo(11, 10);
+      ctx.closePath();
+      ctx.fill();
     }
   }
 
@@ -625,38 +756,27 @@
       var y = s.y + bob;
       var l = Math.max(0, Math.min(1, s.light));
 
-      // Fading candlelight halo
+      // Gold-leaf fading halo
       var glowR = 16 + l * 30;
       var glow = ctx.createRadialGradient(x, y, 2, x, y, glowR);
-      glow.addColorStop(0, "rgba(255, 230, 145, " + (0.25 + l * 0.6) + ")");
-      glow.addColorStop(0.55, "rgba(220, 162, 62, " + (l * 0.25) + ")");
-      glow.addColorStop(1, "rgba(220, 162, 62, 0)");
+      glow.addColorStop(0, "rgba(255, 228, 138, " + (0.28 + l * 0.6) + ")");
+      glow.addColorStop(0.55, "rgba(212, 162, 58, " + (l * 0.28) + ")");
+      glow.addColorStop(1, "rgba(212, 162, 58, 0)");
       ctx.fillStyle = glow;
       ctx.beginPath();
       ctx.arc(x, y, glowR, 0, Math.PI * 2);
       ctx.fill();
 
-      // Crisp ink silhouette figure
       ctx.save();
       ctx.translate(x, y);
-      ctx.fillStyle = l < 0.25 ? "#5a3228" : "#1f1510";
-      // Head
-      ctx.beginPath();
-      ctx.arc(0, -10, 6.5, 0, Math.PI * 2);
-      ctx.fill();
-      // Robed body
-      ctx.beginPath();
-      ctx.moveTo(-9, 13);
-      ctx.quadraticCurveTo(-8, -2, 0, -4);
-      ctx.quadraticCurveTo(8, -2, 9, 13);
-      ctx.closePath();
-      ctx.fill();
+      ctx.fillStyle = l < 0.25 ? "#7c1d26" : "#162138";
+      drawSilhouetteShape(s.style);
 
-      // Tiny light ring around figure
-      ctx.strokeStyle = l < 0.3 ? "rgba(210, 72, 48, 0.9)" : "rgba(255, 224, 130, 0.9)";
-      ctx.lineWidth = 2.5;
+      // Fading light progress ring
+      ctx.strokeStyle = l < 0.3 ? "#a6242f" : "#e5bc55";
+      ctx.lineWidth = 2.4;
       ctx.beginPath();
-      ctx.arc(0, 0, 19, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * l);
+      ctx.arc(0, 0, 20, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * l);
       ctx.stroke();
       ctx.restore();
     }
@@ -668,11 +788,13 @@
       var ink = activeLevel.inks[i];
       ctx.save();
       ctx.translate(ink.x, ink.y);
-      ctx.fillStyle = "rgba(32, 22, 18, 0.78)";
+
+      // Organic dark ink blot body
+      ctx.fillStyle = "rgba(22, 24, 38, 0.84)";
       ctx.beginPath();
-      for (var a = 0; a < 10; a++) {
-        var ang = (a / 10) * Math.PI * 2;
-        var wobble = 1 + Math.sin(ink.phase + a * 1.9) * 0.14;
+      for (var a = 0; a < 12; a++) {
+        var ang = (a / 12) * Math.PI * 2;
+        var wobble = 1 + Math.sin(ink.phase + a * 1.7) * 0.16;
         var px = Math.cos(ang) * ink.r * wobble;
         var py = Math.sin(ang) * ink.r * wobble;
         if (a === 0) ctx.moveTo(px, py);
@@ -680,8 +802,18 @@
       }
       ctx.closePath();
       ctx.fill();
-      ctx.strokeStyle = "rgba(180, 130, 62, 0.35)";
-      ctx.lineWidth = 1.5;
+
+      // Splatter droplets
+      for (var sp = 0; sp < 4; sp++) {
+        var sa = ink.phase * 0.35 + sp * (Math.PI * 0.5);
+        var sr = ink.r + 7 + Math.sin(ink.phase + sp) * 3;
+        ctx.beginPath();
+        ctx.arc(Math.cos(sa) * sr, Math.sin(sa) * sr, 4 + (sp % 2) * 2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.strokeStyle = "rgba(212, 166, 68, 0.38)";
+      ctx.lineWidth = 1.2;
       ctx.stroke();
       ctx.restore();
     }
@@ -701,52 +833,68 @@
       ctx.stroke();
     }
 
-    // Iris closing animation on snap
+    // Snap closure factor (0 = open at current radius, 1 = fully closed)
     var snapProgress = shutter.snapTimer > 0
       ? Math.sin((shutter.snapTimer / shutter.snapDuration) * Math.PI)
       : 0;
+    var outerR = shutter.radius + 9;
+    var bladeClosedRatio = Math.max(0.18, Math.min(0.95, 1 - (shutter.radius - shutter.minRadius) / (shutter.maxRadius - shutter.minRadius) * 0.62 + snapProgress * 0.55));
 
-    if (snapProgress > 0) {
+    // Deep red scalloped wax-seal outer ring
+    ctx.fillStyle = shutter.shotCount === 2 ? "#a82430" : "#7c1d26";
+    ctx.beginPath();
+    var lobes = 16;
+    for (var l = 0; l <= lobes * 2; l++) {
+      var la = (l / (lobes * 2)) * Math.PI * 2;
+      var lr = outerR + (l % 2 === 0 ? 4 : -1);
+      var lx = Math.cos(la) * lr;
+      var ly = Math.sin(la) * lr;
+      if (l === 0) ctx.moveTo(lx, ly);
+      else ctx.lineTo(lx, ly);
+    }
+    ctx.closePath();
+    ctx.fill();
+
+    // Cut-out inner aperture view
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(0, 0, shutter.radius, 0, Math.PI * 2);
+    ctx.clip();
+
+    // 8 interlocking shutter blades (royal blue & gold edge)
+    var bladeCount = 8;
+    for (var b = 0; b < bladeCount; b++) {
+      var ba = (b / bladeCount) * Math.PI * 2 + snapProgress * 0.45;
       ctx.save();
+      ctx.rotate(ba);
+      ctx.fillStyle = b % 2 === 0 ? "rgba(29, 58, 110, 0.88)" : "rgba(20, 40, 78, 0.92)";
+      ctx.strokeStyle = "#e2b955";
+      ctx.lineWidth = 1.2;
       ctx.beginPath();
-      ctx.arc(0, 0, shutter.radius, 0, Math.PI * 2);
-      ctx.clip();
-      ctx.fillStyle = "rgba(38, 26, 16, " + (snapProgress * 0.85) + ")";
-      ctx.beginPath();
-      ctx.arc(0, 0, shutter.radius, 0, Math.PI * 2);
+      var innerEdge = shutter.radius * (1 - bladeClosedRatio * 0.65);
+      ctx.moveTo(-shutter.radius * 0.45, -shutter.radius * 1.1);
+      ctx.lineTo(shutter.radius * 1.1, -shutter.radius * 0.35);
+      ctx.lineTo(shutter.radius * 1.1, innerEdge);
+      ctx.lineTo(-shutter.radius * 0.15, innerEdge);
+      ctx.closePath();
       ctx.fill();
-      ctx.fillStyle = "rgba(255, 236, 178, " + (snapProgress * 0.65) + ")";
-      ctx.beginPath();
-      ctx.arc(0, 0, shutter.radius * (1 - snapProgress * 0.72), 0, Math.PI * 2);
-      ctx.fill();
+      ctx.stroke();
       ctx.restore();
     }
 
     // Ink smudge tint if shutter touched ink
     if (shutter.smudgeTimer > 0) {
-      ctx.fillStyle = "rgba(32, 22, 18, " + (shutter.smudgeTimer * 0.32) + ")";
-      ctx.beginPath();
-      ctx.arc(0, 0, shutter.radius, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.fillStyle = "rgba(22, 24, 38, " + (shutter.smudgeTimer * 0.38) + ")";
+      ctx.fillRect(-shutter.radius, -shutter.radius, shutter.radius * 2, shutter.radius * 2);
     }
+    ctx.restore();
 
-    // Brass aperture bezel
-    ctx.strokeStyle = shutter.shotCount === 2 ? "#ffd466" : "#8f6224";
-    ctx.lineWidth = shutter.shotCount === 2 ? 4 : 3;
+    // Gold leaf inner bezel
+    ctx.strokeStyle = shutter.shotCount === 2 ? "#ffe07d" : "#e2b955";
+    ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.arc(0, 0, shutter.radius, 0, Math.PI * 2);
     ctx.stroke();
-
-    // Inner reticle ticks
-    for (var i = 0; i < 8; i++) {
-      var ang = (i / 8) * Math.PI * 2;
-      ctx.beginPath();
-      ctx.moveTo(Math.cos(ang) * (shutter.radius - 7), Math.sin(ang) * (shutter.radius - 7));
-      ctx.lineTo(Math.cos(ang) * (shutter.radius + 5), Math.sin(ang) * (shutter.radius + 5));
-      ctx.strokeStyle = "rgba(92, 58, 24, 0.78)";
-      ctx.lineWidth = 2;
-      ctx.stroke();
-    }
 
     ctx.restore();
   }
