@@ -89,6 +89,12 @@
     loseReason: ""
   };
 
+  var SILHOUETTE_SIZES = [
+    { name: "small", radius: 24 },
+    { name: "medium", radius: 36 },
+    { name: "large", radius: 48 }
+  ];
+
   var silhouettes = [];
   var particles = [];
   var spawnTimer = 0.6;
@@ -142,9 +148,8 @@
     shutter.pulseTimer = 0;
     shutter.smudgeTimer = 0;
 
-    spawnSilhouette(0);
-    if (activeLevel.belts.length > 1) {
-      spawnSilhouette(1);
+    for (var bi = 0; bi < activeLevel.belts.length; bi++) {
+      spawnSilhouette(bi);
     }
   }
 
@@ -167,18 +172,38 @@
     }
   }
 
+  function hasSilhouetteOnBelt(beltIndex) {
+    for (var i = 0; i < silhouettes.length; i++) {
+      if (silhouettes[i].beltIndex === beltIndex) return true;
+    }
+    return false;
+  }
+
   function spawnSilhouette(forcedBeltIndex) {
     var belts = activeLevel.belts;
-    var bi = typeof forcedBeltIndex === "number"
-      ? forcedBeltIndex
-      : Math.floor(Math.random() * belts.length);
+    var bi = -1;
+    if (typeof forcedBeltIndex === "number") {
+      if (!hasSilhouetteOnBelt(forcedBeltIndex)) bi = forcedBeltIndex;
+    } else {
+      for (var i = 0; i < belts.length; i++) {
+        if (!hasSilhouetteOnBelt(i)) {
+          bi = i;
+          break;
+        }
+      }
+    }
+    if (bi < 0) return;
+
     var belt = belts[bi];
     var fromLeft = belt.dir > 0;
+    var size = SILHOUETTE_SIZES[Math.floor(Math.random() * SILHOUETTE_SIZES.length)];
     silhouettes.push({
       id: nextSilId++,
       beltIndex: bi,
-      x: fromLeft ? PAGE.x + 18 : PAGE.x + PAGE.w - 18,
+      x: fromLeft ? PAGE.x + size.radius : PAGE.x + PAGE.w - size.radius,
       y: belt.y + belt.h * 0.5,
+      sizeName: size.name,
+      radius: size.radius,
       light: 1.0,
       fadeRate: 1 / activeLevel.lightDuration,
       captured: false,
@@ -226,7 +251,8 @@
       var s = silhouettes[i];
       var dx = s.x - shutter.x;
       var dy = s.y - shutter.y;
-      if (dx * dx + dy * dy <= (shutter.radius + 10) * (shutter.radius + 10)) {
+      var hitR = shutter.radius + s.radius * 0.45;
+      if (dx * dx + dy * dy <= hitR * hitR) {
         var bonus = Math.round(100 + s.light * 150);
         stats.score += bonus;
         stats.captured += 1;
@@ -479,13 +505,11 @@
       }
     }
 
-    // Spawn new silhouettes
+    // Spawn a replacement silhouette for any empty belt (one per belt at a time)
     spawnTimer -= dt;
     if (spawnTimer <= 0) {
-      spawnTimer = activeLevel.spawnInterval;
-      if (silhouettes.length < 7) {
-        spawnSilhouette();
-      }
+      spawnTimer = 0.8;
+      spawnSilhouette();
     }
 
     // Update silhouettes
@@ -495,21 +519,27 @@
       s.x += sBelt.speed * sBelt.dir * dt;
       s.bobPhase += dt * 4;
 
+      // Wrap around when leaving one side of the page
+      if (s.x - s.radius > PAGE.x + PAGE.w) {
+        s.x = PAGE.x - s.radius;
+      } else if (s.x + s.radius < PAGE.x) {
+        s.x = PAGE.x + PAGE.w + s.radius;
+      }
+
       var drain = s.fadeRate;
       // Moving ink accelerates light drain
       for (var m = 0; m < activeLevel.inks.length; m++) {
         var blob = activeLevel.inks[m];
         var dx = s.x - blob.x;
         var dy = s.y - blob.y;
-        if (dx * dx + dy * dy <= (blob.r + 14) * (blob.r + 14)) {
+        if (dx * dx + dy * dy <= (blob.r + s.radius * 0.6) * (blob.r + s.radius * 0.6)) {
           drain *= 2.4;
         }
       }
       s.light -= drain * dt;
 
-      // Off the edge of the page or light completely faded
-      var outOfBounds = s.x < PAGE.x - 10 || s.x > PAGE.x + PAGE.w + 10;
-      if (s.light <= 0 || outOfBounds) {
+      // Miss only when light fades completely
+      if (s.light <= 0) {
         addParticles(Math.max(PAGE.x, Math.min(PAGE.x + PAGE.w, s.x)), s.y, "#4d382b", 10, 75);
         silhouettes.splice(i, 1);
         stats.misses += 1;
@@ -757,8 +787,8 @@
       var y = s.y + bob;
       var l = Math.max(0, Math.min(1, s.light));
 
-      // Gold-leaf fading halo
-      var glowR = 16 + l * 30;
+      // Gold-leaf fading halo scaled to silhouette radius
+      var glowR = s.radius * (0.9 + l * 0.55);
       var glow = ctx.createRadialGradient(x, y, 2, x, y, glowR);
       glow.addColorStop(0, "rgba(255, 228, 138, " + (0.28 + l * 0.6) + ")");
       glow.addColorStop(0.55, "rgba(212, 162, 58, " + (l * 0.28) + ")");
@@ -770,14 +800,19 @@
 
       ctx.save();
       ctx.translate(x, y);
+      var scale = s.radius / 24;
+      ctx.scale(scale, scale);
       ctx.fillStyle = l < 0.25 ? "#7c1d26" : "#162138";
       drawSilhouetteShape(s.style);
+      ctx.restore();
 
-      // Fading light progress ring
+      // Fading light progress ring at exact silhouette radius
+      ctx.save();
+      ctx.translate(x, y);
       ctx.strokeStyle = l < 0.3 ? "#a6242f" : "#e5bc55";
-      ctx.lineWidth = 2.4;
+      ctx.lineWidth = 2.6;
       ctx.beginPath();
-      ctx.arc(0, 0, 20, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * l);
+      ctx.arc(0, 0, s.radius, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * l);
       ctx.stroke();
       ctx.restore();
     }
