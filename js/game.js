@@ -69,7 +69,10 @@
   var shutter = {
     x: WIDTH * 0.5,
     y: HEIGHT * 0.5,
+    beltIndex: 0,
     radius: 56,
+    minRadius: 28,
+    maxRadius: 96,
     snapTimer: 0,
     snapDuration: 0.24,
     shotCount: 0, // 0, 1, 2 -> on 3rd shot reverses adjacent belts
@@ -129,6 +132,10 @@
     stats.timeLeft = activeLevel.timeLimit !== null ? activeLevel.timeLimit : 0;
     stats.loseReason = "";
 
+    shutter.beltIndex = 0;
+    shutter.x = WIDTH * 0.5;
+    shutter.y = activeLevel.belts[0].y + activeLevel.belts[0].h * 0.5;
+    shutter.radius = 56;
     shutter.shotCount = 0;
     shutter.snapTimer = 0;
     shutter.pulseTimer = 0;
@@ -317,21 +324,29 @@
     triggerShutter();
   });
 
+  function clearHeldKeys() {
+    keys = {};
+  }
+
+  window.addEventListener("blur", clearHeldKeys);
+
   window.addEventListener("keydown", function (evt) {
     var code = evt.code;
     if (code === "Space" || code === "ArrowUp" || code === "ArrowDown" || code === "ArrowLeft" || code === "ArrowRight") {
       evt.preventDefault();
     }
+
+    var isRepeat = evt.repeat;
     keys[code] = true;
 
     if (code === "KeyP" || code === "Escape") {
-      if (state === GAME_STATE.PLAYING || state === GAME_STATE.PAUSED) {
+      if (!isRepeat && (state === GAME_STATE.PLAYING || state === GAME_STATE.PAUSED)) {
         togglePause();
       }
       return;
     }
 
-    if (code === "KeyR") {
+    if (code === "KeyR" && !isRepeat) {
       if (state === GAME_STATE.PLAYING || state === GAME_STATE.PAUSED || state === GAME_STATE.LOSE) {
         restartCurrentLevel();
       } else if (state === GAME_STATE.WIN) {
@@ -340,13 +355,20 @@
       return;
     }
 
-    if (code === "Enter" || code === "Space") {
+    if (code === "Enter" && !isRepeat) {
       if (state === GAME_STATE.MENU || state === GAME_STATE.WIN || state === GAME_STATE.LOSE) {
         startGame();
-        return;
       }
-      if (state === GAME_STATE.PLAYING && code === "Space") {
+      return;
+    }
+
+    if (state === GAME_STATE.PLAYING && !isRepeat) {
+      if (code === "Space") {
         triggerShutter();
+      } else if (code === "KeyW" || code === "ArrowUp") {
+        shutter.beltIndex = Math.max(0, shutter.beltIndex - 1);
+      } else if (code === "KeyS" || code === "ArrowDown") {
+        shutter.beltIndex = Math.min(activeLevel.belts.length - 1, shutter.beltIndex + 1);
       }
     }
   });
@@ -392,21 +414,28 @@
       return;
     }
 
-    // Move shutter with keyboard or mouse
+    // Slide aperture horizontally with A/D or Left/Right
     var moveX = 0;
-    var moveY = 0;
     if (keys["ArrowLeft"] || keys["KeyA"]) moveX -= 1;
     if (keys["ArrowRight"] || keys["KeyD"]) moveX += 1;
-    if (keys["ArrowUp"] || keys["KeyW"]) moveY -= 1;
-    if (keys["ArrowDown"] || keys["KeyS"]) moveY += 1;
 
-    if (moveX !== 0 || moveY !== 0) {
+    if (moveX !== 0) {
       var kSpeed = 420;
       shutter.x += moveX * kSpeed * dt;
-      shutter.y += moveY * kSpeed * dt;
-    } else if (mouse.inside) {
-      shutter.x += (mouse.x - shutter.x) * Math.min(1, dt * 18);
-      shutter.y += (mouse.y - shutter.y) * Math.min(1, dt * 18);
+    }
+
+    // Smoothly align vertically to the selected belt (W/S or Up/Down)
+    var targetBelt = activeLevel.belts[shutter.beltIndex];
+    var targetY = targetBelt.y + targetBelt.h * 0.5;
+    shutter.y += (targetY - shutter.y) * Math.min(1, dt * 16);
+
+    // Close (Q) or open (E) the iris aperture
+    var irisSpeed = 110;
+    if (keys["KeyQ"]) {
+      shutter.radius = Math.max(shutter.minRadius, shutter.radius - irisSpeed * dt);
+    }
+    if (keys["KeyE"]) {
+      shutter.radius = Math.min(shutter.maxRadius, shutter.radius + irisSpeed * dt);
     }
 
     shutter.x = Math.max(PAGE.x, Math.min(PAGE.x + PAGE.w, shutter.x));
