@@ -88,6 +88,7 @@
     score: 0,
     captured: 0,
     misses: 0,
+    ink: 1,
     timeLeft: 0,
     loseReason: ""
   };
@@ -141,6 +142,7 @@
     }
     stats.captured = 0;
     stats.misses = 0;
+    stats.ink = 1;
     stats.timeLeft = activeLevel.timeLimit !== null ? activeLevel.timeLimit : 0;
     stats.loseReason = "";
 
@@ -272,6 +274,7 @@
         var bonus = Math.round((isSharp ? 250 : 120) + s.light * 150);
         stats.score += bonus;
         stats.captured += 1;
+        stats.ink = Math.max(1, stats.ink - 5);
         capturedAny = true;
 
         // Fly silhouette to a gold frame slot on the page border
@@ -299,9 +302,15 @@
     }
 
     if (!capturedAny) {
-      // Miss shows a blurry smear; silhouettes stay on the belt
+      // Miss shows a blurry smear, adds 8 ink, and silhouettes stay on the belt
       shutter.smudgeTimer = 0.45;
+      stats.ink = Math.min(100, stats.ink + 8);
       addParticles(shutter.x, shutter.y, "rgba(124, 29, 38, 0.55)", 8, 65);
+      if (stats.ink >= 100) {
+        stats.loseReason = "Ink flooded the manuscript margins.";
+        state = GAME_STATE.LOSE;
+        return;
+      }
     }
 
     // Every 3rd shutter use reverses the belt(s) adjacent to the shutter
@@ -382,6 +391,36 @@
       startGame();
       return;
     }
+    // Ink spreading over the page margins as the ink meter rises (1..100)
+    if (stats.ink > 1) {
+      var inkRatio = Math.min(1, (stats.ink - 1) / 99);
+      var spread = inkRatio * 96;
+      var alpha = 0.22 + inkRatio * 0.62;
+      var leftG = ctx.createLinearGradient(0, 0, spread, 0);
+      leftG.addColorStop(0, "rgba(18, 22, 36, " + alpha + ")");
+      leftG.addColorStop(1, "rgba(18, 22, 36, 0)");
+      ctx.fillStyle = leftG;
+      ctx.fillRect(0, 0, spread, HEIGHT);
+
+      var rightG = ctx.createLinearGradient(WIDTH, 0, WIDTH - spread, 0);
+      rightG.addColorStop(0, "rgba(18, 22, 36, " + alpha + ")");
+      rightG.addColorStop(1, "rgba(18, 22, 36, 0)");
+      ctx.fillStyle = rightG;
+      ctx.fillRect(WIDTH - spread, 0, spread, HEIGHT);
+
+      var topG = ctx.createLinearGradient(0, 0, 0, spread * 0.72);
+      topG.addColorStop(0, "rgba(18, 22, 36, " + alpha + ")");
+      topG.addColorStop(1, "rgba(18, 22, 36, 0)");
+      ctx.fillStyle = topG;
+      ctx.fillRect(0, 0, WIDTH, spread * 0.72);
+
+      var botG = ctx.createLinearGradient(0, HEIGHT, 0, HEIGHT - spread * 0.72);
+      botG.addColorStop(0, "rgba(18, 22, 36, " + alpha + ")");
+      botG.addColorStop(1, "rgba(18, 22, 36, 0)");
+      ctx.fillStyle = botG;
+      ctx.fillRect(0, HEIGHT - spread * 0.72, WIDTH, spread * 0.72);
+    }
+
     if (state === GAME_STATE.PAUSED) {
       togglePause();
       return;
@@ -599,8 +638,9 @@
         beltRespawnTimers[s.beltIndex] = 1.0;
         silhouettes.splice(i, 1);
         stats.misses += 1;
-        if (stats.misses >= activeLevel.maxMisses) {
-          stats.loseReason = "Too many silhouettes faded into shadow.";
+        stats.ink = Math.min(100, stats.ink + 15);
+        if (stats.ink >= 100) {
+          stats.loseReason = "Ink flooded the manuscript margins.";
           state = GAME_STATE.LOSE;
           return;
         }
@@ -1063,7 +1103,7 @@
     ctx.font = "600 14px system-ui, -apple-system, sans-serif";
     ctx.fillStyle = "#4d3219";
     var rightText = "Captured: " + stats.captured + "/" + activeLevel.targetCaptures +
-      "   ·   Misses: " + stats.misses + "/" + activeLevel.maxMisses;
+      "   ·   Ink: " + Math.round(stats.ink) + "/100";
     if (activeLevel.timeLimit !== null) {
       rightText += "   ·   Time: " + Math.ceil(stats.timeLeft) + "s";
     }
@@ -1143,6 +1183,36 @@
         "Capture fading silhouettes on the manuscript before their lights go out",
         "CLICK OR PRESS SPACE TO BEGIN"
       );
+    }
+
+    // Ink spreading over the page margins as the ink meter rises (1..100)
+    if (stats.ink > 1) {
+      var inkRatio = Math.min(1, (stats.ink - 1) / 99);
+      var spread = inkRatio * 96;
+      var alpha = 0.22 + inkRatio * 0.62;
+      var leftG = ctx.createLinearGradient(0, 0, spread, 0);
+      leftG.addColorStop(0, "rgba(18, 22, 36, " + alpha + ")");
+      leftG.addColorStop(1, "rgba(18, 22, 36, 0)");
+      ctx.fillStyle = leftG;
+      ctx.fillRect(0, 0, spread, HEIGHT);
+
+      var rightG = ctx.createLinearGradient(WIDTH, 0, WIDTH - spread, 0);
+      rightG.addColorStop(0, "rgba(18, 22, 36, " + alpha + ")");
+      rightG.addColorStop(1, "rgba(18, 22, 36, 0)");
+      ctx.fillStyle = rightG;
+      ctx.fillRect(WIDTH - spread, 0, spread, HEIGHT);
+
+      var topG = ctx.createLinearGradient(0, 0, 0, spread * 0.72);
+      topG.addColorStop(0, "rgba(18, 22, 36, " + alpha + ")");
+      topG.addColorStop(1, "rgba(18, 22, 36, 0)");
+      ctx.fillStyle = topG;
+      ctx.fillRect(0, 0, WIDTH, spread * 0.72);
+
+      var botG = ctx.createLinearGradient(0, HEIGHT, 0, HEIGHT - spread * 0.72);
+      botG.addColorStop(0, "rgba(18, 22, 36, " + alpha + ")");
+      botG.addColorStop(1, "rgba(18, 22, 36, 0)");
+      ctx.fillStyle = botG;
+      ctx.fillRect(0, HEIGHT - spread * 0.72, WIDTH, spread * 0.72);
     }
 
     if (state === GAME_STATE.PAUSED) {
