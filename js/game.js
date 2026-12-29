@@ -332,31 +332,45 @@
     }
   }
 
+  function playCreakSound() {
+    try {
+      var AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      var ac = new AudioCtx();
+      var osc = ac.createOscillator();
+      var gain = ac.createGain();
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(110, ac.currentTime);
+      osc.frequency.linearRampToValueAtTime(68, ac.currentTime + 0.14);
+      osc.frequency.linearRampToValueAtTime(92, ac.currentTime + 0.24);
+      gain.gain.setValueAtTime(0.08, ac.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + 0.26);
+      osc.connect(gain);
+      gain.connect(ac.destination);
+      osc.start();
+      osc.stop(ac.currentTime + 0.27);
+    } catch (e) {
+      // Audio optional
+    }
+  }
+
   function reverseAdjacentBelts() {
     var belts = activeLevel.belts;
-    var threshold = 110;
+    var used = shutter.beltIndex;
+    var targets = [used - 1, used + 1];
     var reversedCount = 0;
-    var closestIdx = 0;
-    var closestDist = Infinity;
 
-    for (var i = 0; i < belts.length; i++) {
-      var centerY = belts[i].y + belts[i].h * 0.5;
-      var dist = Math.abs(shutter.y - centerY);
-      if (dist < closestDist) {
-        closestDist = dist;
-        closestIdx = i;
-      }
-      if (dist <= threshold) {
-        belts[i].dir *= -1;
-        belts[i].flash = 0.65;
+    for (var i = 0; i < targets.length; i++) {
+      var idx = targets[i];
+      if (idx >= 0 && idx < belts.length) {
+        belts[idx].dir *= -1;
+        belts[idx].flash = 0.75;
         reversedCount++;
       }
     }
 
-    // Guarantee at least the nearest belt reverses
-    if (reversedCount === 0 && belts[closestIdx]) {
-      belts[closestIdx].dir *= -1;
-      belts[closestIdx].flash = 0.65;
+    if (reversedCount > 0) {
+      playCreakSound();
     }
   }
 
@@ -1109,21 +1123,33 @@
     }
     ctx.fillText(rightText, WIDTH - 36, 39);
 
-    // Bottom margin: Shutter reversal pips (every 3rd reverses adjacent belts)
+    // Bottom margin: 3 small wax seals counting every snap (hit or miss)
     ctx.textAlign = "left";
     ctx.font = "600 13px system-ui, -apple-system, sans-serif";
     ctx.fillStyle = "#5c3b1e";
-    ctx.fillText("Reversal Shutter:", 36, HEIGHT - 28);
+    ctx.fillText("Reversal Seals:", 36, HEIGHT - 28);
     for (var p = 0; p < 3; p++) {
-      var px = 164 + p * 22;
+      var px = 152 + p * 24;
       var py = HEIGHT - 33;
+      var filled = p < shutter.shotCount;
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.fillStyle = filled ? "#7c1d26" : "rgba(124, 29, 38, 0.16)";
       ctx.beginPath();
-      ctx.arc(px, py, 6.5, 0, Math.PI * 2);
-      ctx.fillStyle = p < shutter.shotCount ? "#d4942e" : "rgba(92, 59, 30, 0.18)";
+      for (var l = 0; l <= 16; l++) {
+        var la = (l / 16) * Math.PI * 2;
+        var lr = l % 2 === 0 ? 8.5 : 6.5;
+        var lx = Math.cos(la) * lr;
+        var ly = Math.sin(la) * lr;
+        if (l === 0) ctx.moveTo(lx, ly);
+        else ctx.lineTo(lx, ly);
+      }
+      ctx.closePath();
       ctx.fill();
-      ctx.strokeStyle = "#5c3b1e";
-      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = filled ? "#f2cf72" : "#5c3b1e";
+      ctx.lineWidth = 1.4;
       ctx.stroke();
+      ctx.restore();
     }
 
     ctx.textAlign = "right";
