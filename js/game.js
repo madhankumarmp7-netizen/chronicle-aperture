@@ -76,6 +76,9 @@
     maxRadius: 60,
     snapTimer: 0,
     snapDuration: 0.24,
+    cooldownTimer: 0,
+    cooldownDuration: 0.3,
+    flashTimer: 0,
     shotCount: 0, // 0, 1, 2 -> on 3rd shot reverses adjacent belts
     pulseTimer: 0,
     smudgeTimer: 0
@@ -145,6 +148,8 @@
     shutter.radius = 36;
     shutter.shotCount = 0;
     shutter.snapTimer = 0;
+    shutter.cooldownTimer = 0;
+    shutter.flashTimer = 0;
     shutter.pulseTimer = 0;
     shutter.smudgeTimer = 0;
 
@@ -231,8 +236,11 @@
 
   function triggerShutter() {
     if (state !== GAME_STATE.PLAYING || levelTransitionTimer > 0) return;
+    if (shutter.cooldownTimer > 0) return;
 
     shutter.snapTimer = shutter.snapDuration;
+    shutter.cooldownTimer = shutter.cooldownDuration;
+    shutter.flashTimer = 0.14;
     shutter.shotCount += 1;
 
     // Check ink smudge
@@ -245,19 +253,24 @@
       }
     }
 
-    // Capture silhouettes inside the iris ring
+    // Capture condition:
+    // - normal capture: centers within 24px and iris radius within 8px of silhouette radius
+    // - sharp capture:  centers within 12px and iris radius within 4px of silhouette radius
     var capturedAny = false;
     for (var i = silhouettes.length - 1; i >= 0; i--) {
       var s = silhouettes[i];
       var dx = s.x - shutter.x;
       var dy = s.y - shutter.y;
-      var hitR = shutter.radius + s.radius * 0.45;
-      if (dx * dx + dy * dy <= hitR * hitR) {
-        var bonus = Math.round(100 + s.light * 150);
+      var centerDist = Math.sqrt(dx * dx + dy * dy);
+      var radiusDiff = Math.abs(shutter.radius - s.radius);
+
+      if (centerDist <= 24 && radiusDiff <= 8) {
+        var isSharp = (centerDist <= 12 && radiusDiff <= 4);
+        var bonus = Math.round((isSharp ? 250 : 120) + s.light * 150);
         stats.score += bonus;
         stats.captured += 1;
         capturedAny = true;
-        addParticles(s.x, s.y, "#f4cf6f", 16, 130);
+        addParticles(s.x, s.y, isSharp ? "#fff2b3" : "#f4cf6f", isSharp ? 22 : 16, isSharp ? 155 : 130);
         silhouettes.splice(i, 1);
       }
     }
@@ -469,6 +482,8 @@
     shutter.y = Math.max(PAGE.y, Math.min(PAGE.y + PAGE.h, shutter.y));
 
     if (shutter.snapTimer > 0) shutter.snapTimer = Math.max(0, shutter.snapTimer - dt);
+    if (shutter.cooldownTimer > 0) shutter.cooldownTimer = Math.max(0, shutter.cooldownTimer - dt);
+    if (shutter.flashTimer > 0) shutter.flashTimer = Math.max(0, shutter.flashTimer - dt);
     if (shutter.pulseTimer > 0) shutter.pulseTimer = Math.max(0, shutter.pulseTimer - dt);
     if (shutter.smudgeTimer > 0) shutter.smudgeTimer = Math.max(0, shutter.smudgeTimer - dt);
 
@@ -936,6 +951,15 @@
       ctx.fillRect(-shutter.radius, -shutter.radius, shutter.radius * 2, shutter.radius * 2);
     }
     ctx.restore();
+
+    // Quick white-gold shutter flash
+    if (shutter.flashTimer > 0) {
+      var fa = shutter.flashTimer / 0.14;
+      ctx.fillStyle = "rgba(255, 246, 205, " + (fa * 0.72) + ")";
+      ctx.beginPath();
+      ctx.arc(0, 0, shutter.radius + 6, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     // Gold leaf inner bezel
     ctx.strokeStyle = shutter.shotCount === 2 ? "#ffe07d" : "#e2b955";
