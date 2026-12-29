@@ -71,9 +71,9 @@
     x: WIDTH * 0.5,
     y: HEIGHT * 0.5,
     beltIndex: 0,
-    radius: 56,
-    minRadius: 28,
-    maxRadius: 96,
+    radius: 36,
+    minRadius: 15,
+    maxRadius: 60,
     snapTimer: 0,
     snapDuration: 0.24,
     shotCount: 0, // 0, 1, 2 -> on 3rd shot reverses adjacent belts
@@ -142,7 +142,7 @@
     shutter.beltIndex = 0;
     shutter.x = WIDTH * 0.5;
     shutter.y = activeLevel.belts[0].y + activeLevel.belts[0].h * 0.5;
-    shutter.radius = 56;
+    shutter.radius = 36;
     shutter.shotCount = 0;
     shutter.snapTimer = 0;
     shutter.pulseTimer = 0;
@@ -456,8 +456,8 @@
     var targetY = targetBelt.y + targetBelt.h * 0.5;
     shutter.y += (targetY - shutter.y) * Math.min(1, dt * 16);
 
-    // Close (Q) or open (E) the iris aperture
-    var irisSpeed = 110;
+    // Close (Q) or open (E) the iris aperture at 50 px/sec
+    var irisSpeed = 50;
     if (keys["KeyQ"]) {
       shutter.radius = Math.max(shutter.minRadius, shutter.radius - irisSpeed * dt);
     }
@@ -806,13 +806,22 @@
       drawSilhouetteShape(s.style);
       ctx.restore();
 
-      // Fading light progress ring at exact silhouette radius
+      // Thin guide ring showing the silhouette's exact target size
       ctx.save();
       ctx.translate(x, y);
-      ctx.strokeStyle = l < 0.3 ? "#a6242f" : "#e5bc55";
-      ctx.lineWidth = 2.6;
+      ctx.strokeStyle = "rgba(29, 58, 110, 0.55)";
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 4]);
       ctx.beginPath();
-      ctx.arc(0, 0, s.radius, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * l);
+      ctx.arc(0, 0, s.radius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Fading light progress ring at exact silhouette radius
+      ctx.strokeStyle = l < 0.3 ? "#a6242f" : "#e5bc55";
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(0, 0, s.radius + 3, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * l);
       ctx.stroke();
       ctx.restore();
     }
@@ -874,7 +883,10 @@
       ? Math.sin((shutter.snapTimer / shutter.snapDuration) * Math.PI)
       : 0;
     var outerR = shutter.radius + 9;
-    var bladeClosedRatio = Math.max(0.18, Math.min(0.95, 1 - (shutter.radius - shutter.minRadius) / (shutter.maxRadius - shutter.minRadius) * 0.62 + snapProgress * 0.55));
+    // Smooth iris opening ratio: 0 = fully closed (minRadius), 1 = fully open (maxRadius)
+    var openRatio = Math.max(0, Math.min(1, (shutter.radius - shutter.minRadius) / (shutter.maxRadius - shutter.minRadius)));
+    var bladeClosedRatio = Math.max(0.18, Math.min(0.95, 1 - openRatio * 0.68 + snapProgress * 0.55));
+    var bladeTwist = (1 - openRatio) * 0.55 + snapProgress * 0.45;
 
     // Deep red scalloped wax-seal outer ring
     ctx.fillStyle = shutter.shotCount === 2 ? "#a82430" : "#7c1d26";
@@ -897,10 +909,10 @@
     ctx.arc(0, 0, shutter.radius, 0, Math.PI * 2);
     ctx.clip();
 
-    // 8 interlocking shutter blades (royal blue & gold edge)
+    // 8 interlocking shutter blades rotating smoothly as the iris opens and closes
     var bladeCount = 8;
     for (var b = 0; b < bladeCount; b++) {
-      var ba = (b / bladeCount) * Math.PI * 2 + snapProgress * 0.45;
+      var ba = (b / bladeCount) * Math.PI * 2 + bladeTwist;
       ctx.save();
       ctx.rotate(ba);
       ctx.fillStyle = b % 2 === 0 ? "rgba(29, 58, 110, 0.88)" : "rgba(20, 40, 78, 0.92)";
