@@ -99,8 +99,9 @@
   ];
 
   var silhouettes = [];
+  var capturedGallery = []; // captured silhouettes that fly to gold frames on the border
+  var beltRespawnTimers = []; // 1s delay before a new silhouette appears on a belt
   var particles = [];
-  var spawnTimer = 0.6;
   var nextSilId = 1;
 
   var keys = {};
@@ -130,8 +131,9 @@
     currentLevelIndex = index;
     activeLevel = cloneLevel(index);
     silhouettes = [];
+    capturedGallery = [];
+    beltRespawnTimers = [];
     particles = [];
-    spawnTimer = 0.45;
     levelTransitionTimer = 0;
 
     if (!keepScore) {
@@ -154,6 +156,7 @@
     shutter.smudgeTimer = 0;
 
     for (var bi = 0; bi < activeLevel.belts.length; bi++) {
+      beltRespawnTimers.push(0);
       spawnSilhouette(bi);
     }
   }
@@ -270,13 +273,35 @@
         stats.score += bonus;
         stats.captured += 1;
         capturedAny = true;
+
+        // Fly silhouette to a gold frame slot on the page border
+        var slotIdx = capturedGallery.length;
+        var slotX = 260 + slotIdx * 44;
+        var slotY = HEIGHT - 30;
+        capturedGallery.push({
+          style: s.style,
+          x: s.x,
+          y: s.y,
+          startX: s.x,
+          startY: s.y,
+          targetX: slotX,
+          targetY: slotY,
+          progress: 0,
+          isSharp: isSharp
+        });
+
+        // New silhouette appears on that belt after 1 second
+        beltRespawnTimers[s.beltIndex] = 1.0;
+
         addParticles(s.x, s.y, isSharp ? "#fff2b3" : "#f4cf6f", isSharp ? 22 : 16, isSharp ? 155 : 130);
         silhouettes.splice(i, 1);
       }
     }
 
     if (!capturedAny) {
-      addParticles(shutter.x, shutter.y, "rgba(196, 162, 92, 0.75)", 7, 65);
+      // Miss shows a blurry smear; silhouettes stay on the belt
+      shutter.smudgeTimer = 0.45;
+      addParticles(shutter.x, shutter.y, "rgba(124, 29, 38, 0.55)", 8, 65);
     }
 
     // Every 3rd shutter use reverses the belt(s) adjacent to the shutter
@@ -520,11 +545,26 @@
       }
     }
 
-    // Spawn a replacement silhouette for any empty belt (one per belt at a time)
-    spawnTimer -= dt;
-    if (spawnTimer <= 0) {
-      spawnTimer = 0.8;
-      spawnSilhouette();
+    // Respawn a new silhouette on a belt 1 second after its previous one was captured
+    for (var rb = 0; rb < beltRespawnTimers.length; rb++) {
+      if (beltRespawnTimers[rb] > 0) {
+        beltRespawnTimers[rb] -= dt;
+        if (beltRespawnTimers[rb] <= 0) {
+          beltRespawnTimers[rb] = 0;
+          spawnSilhouette(rb);
+        }
+      }
+    }
+
+    // Animate captured silhouettes flying to their gold frames on the border
+    for (var cg = 0; cg < capturedGallery.length; cg++) {
+      var item = capturedGallery[cg];
+      if (item.progress < 1) {
+        item.progress = Math.min(1, item.progress + dt * 1.9);
+        var ease = 1 - Math.pow(1 - item.progress, 3);
+        item.x = item.startX + (item.targetX - item.startX) * ease;
+        item.y = item.startY + (item.targetY - item.startY) * ease;
+      }
     }
 
     // Update silhouettes
@@ -983,6 +1023,29 @@
     ctx.globalAlpha = 1;
   }
 
+  function drawCapturedFrames() {
+    for (var i = 0; i < capturedGallery.length; i++) {
+      var item = capturedGallery[i];
+      // Gold frame on the bottom page border
+      ctx.save();
+      ctx.translate(item.targetX, item.targetY);
+      ctx.fillStyle = "rgba(245, 231, 195, 0.9)";
+      ctx.fillRect(-16, -16, 32, 32);
+      ctx.strokeStyle = item.isSharp ? "#ffe07d" : "#c79a3e";
+      ctx.lineWidth = item.isSharp ? 2.5 : 2;
+      ctx.strokeRect(-16, -16, 32, 32);
+      ctx.restore();
+
+      // Flying or framed silhouette
+      ctx.save();
+      ctx.translate(item.x, item.y);
+      ctx.scale(0.85, 0.85);
+      ctx.fillStyle = "#162138";
+      drawSilhouetteShape(item.style);
+      ctx.restore();
+    }
+  }
+
   function drawHUD() {
     if (!activeLevel) return;
     ctx.save();
@@ -1062,6 +1125,7 @@
       drawInkHazards();
       drawShutter();
       drawParticles();
+      drawCapturedFrames();
       drawHUD();
 
       if (levelTransitionTimer > 0) {
