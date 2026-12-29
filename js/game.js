@@ -7,8 +7,9 @@
   var WIDTH = 960;
   var HEIGHT = 540;
 
-  // Manuscript play area inside the gilded border
-  var PAGE = { x: 64, y: 76, w: WIDTH - 128, h: HEIGHT - 134 };
+  // Manuscript play area: full page width, top 60px reserved for the HUD
+  var HUD_HEIGHT = 60;
+  var PAGE = { x: 0, y: HUD_HEIGHT, w: WIDTH, h: HEIGHT - HUD_HEIGHT - 54 };
 
   // Explicit game states: "menu", "playing", "paused", "win", "lose"
   var GAME_STATE = {
@@ -37,8 +38,8 @@
       spawnInterval: 2.35,
       lightDuration: 11.0,
       belts: [
-        { y: 205, h: 46, speed: 62, dir: 1, scroll: 0, flash: 0 },
-        { y: 345, h: 46, speed: 56, dir: -1, scroll: 0, flash: 0 }
+        { y: 200, h: 46, speed: 60, dir: 1, scroll: 0, flash: 0 },
+        { y: 380, h: 46, speed: 60, dir: -1, scroll: 0, flash: 0 }
       ],
       inks: []
     },
@@ -917,7 +918,7 @@
     ctx.fillStyle = "#3a2514";
     ctx.font = "700 18px Georgia, serif";
     ctx.textAlign = "left";
-    ctx.fillText(activeLevel.folio + " — " + activeLevel.name, PAGE.x, 56);
+    ctx.fillText(activeLevel.folio + " — " + activeLevel.name, 36, 40);
 
     ctx.textAlign = "right";
     ctx.font = "600 14px system-ui, -apple-system, sans-serif";
@@ -927,16 +928,16 @@
     if (activeLevel.timeLimit !== null) {
       rightText += "   ·   Time: " + Math.ceil(stats.timeLeft) + "s";
     }
-    ctx.fillText(rightText, PAGE.x + PAGE.w, 55);
+    ctx.fillText(rightText, WIDTH - 36, 39);
 
     // Bottom margin: Shutter reversal pips (every 3rd reverses adjacent belts)
     ctx.textAlign = "left";
     ctx.font = "600 13px system-ui, -apple-system, sans-serif";
     ctx.fillStyle = "#5c3b1e";
-    ctx.fillText("Reversal Shutter:", PAGE.x, HEIGHT - 36);
+    ctx.fillText("Reversal Shutter:", 36, HEIGHT - 28);
     for (var p = 0; p < 3; p++) {
-      var px = PAGE.x + 128 + p * 22;
-      var py = HEIGHT - 41;
+      var px = 164 + p * 22;
+      var py = HEIGHT - 33;
       ctx.beginPath();
       ctx.arc(px, py, 6.5, 0, Math.PI * 2);
       ctx.fillStyle = p < shutter.shotCount ? "#d4942e" : "rgba(92, 59, 30, 0.18)";
@@ -949,7 +950,7 @@
     ctx.textAlign = "right";
     ctx.fillStyle = "#4d3219";
     ctx.font = "600 14px Georgia, serif";
-    ctx.fillText("Score: " + stats.score, PAGE.x + PAGE.w, HEIGHT - 36);
+    ctx.fillText("Score: " + stats.score, WIDTH - 36, HEIGHT - 28);
     ctx.restore();
   }
 
