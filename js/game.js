@@ -32,8 +32,8 @@
       folio: "Folio I",
       name: "The Marginalia Folio",
       subtitle: "Calm tutorial · 2 belts · Every 3rd shutter reverses the nearby belt",
-      targetCaptures: 6,
-      maxMisses: 4,
+      targetCaptures: 8,
+      maxMisses: 99,
       timeLimit: null, // untimed tutorial
       spawnInterval: 2.35,
       lightDuration: 12.0,
@@ -46,26 +46,55 @@
     {
       folio: "Folio II",
       name: "The Inkwell Scriptorium",
-      subtitle: "3 belts · Moving ink dims lights · Beat the hourglass",
-      targetCaptures: 9,
-      maxMisses: 4,
-      timeLimit: 55, // countdown timer in seconds
+      subtitle: "3 belts · Moving ink smudges the lens · Beat the 80s timer",
+      targetCaptures: 15,
+      maxMisses: 99,
+      timeLimit: 80, // countdown timer in seconds
       spawnInterval: 1.75,
-      lightDuration: 8.6,
+      lightDuration: 11.0,
       belts: [
-        { y: 170, h: 42, speed: 78, dir: 1, scroll: 0, flash: 0 },
-        { y: 278, h: 42, speed: 92, dir: -1, scroll: 0, flash: 0 },
-        { y: 386, h: 42, speed: 82, dir: 1, scroll: 0, flash: 0 }
+        { y: 150, h: 42, speed: 80, dir: 1, scroll: 0, flash: 0 },
+        { y: 290, h: 42, speed: 100, dir: -1, scroll: 0, flash: 0 },
+        { y: 430, h: 42, speed: 120, dir: 1, scroll: 0, flash: 0 }
       ],
+      // One ink blot of radius 22 on each belt, moving against the belt at 40 px/s
+      // Cycle: dark 3s, fading 1s, gone 2s (total 6s), staggered per belt
       inks: [
-        { x: 260, y: 190, r: 34, vx: 68, vy: 52, phase: 0 },
-        { x: 700, y: 360, r: 40, vx: -62, vy: -58, phase: 2.1 }
+        { beltIndex: 0, x: 240, y: 171, r: 22, speed: 40, cycleTime: 0.0, state: "dark" },
+        { beltIndex: 1, x: 520, y: 311, r: 22, speed: 40, cycleTime: 2.0, state: "dark" },
+        { beltIndex: 2, x: 760, y: 451, r: 22, speed: 40, cycleTime: 4.0, state: "gone" }
       ]
     }
   ];
 
   var currentLevelIndex = 0;
   var activeLevel = null;
+
+  var SAVE_KEY = "chronicle_aperture_save_v1";
+  var saveData = { unlockedLevel: 0, bestStars: [0, 0] };
+  try {
+    var rawSave = window.localStorage.getItem(SAVE_KEY);
+    if (rawSave) {
+      var parsed = JSON.parse(rawSave);
+      if (typeof parsed.unlockedLevel === "number") saveData.unlockedLevel = parsed.unlockedLevel;
+      if (Array.isArray(parsed.bestStars)) saveData.bestStars = parsed.bestStars;
+    }
+  } catch (e) {
+    // localStorage optional
+  }
+
+  function persistSave() {
+    try {
+      window.localStorage.setItem(SAVE_KEY, JSON.stringify(saveData));
+    } catch (e) {
+      // ignore
+    }
+  }
+
+  var muted = false;
+  var trainingSkipped = false;
+  var firstCaptureDone = false;
+  var lastEarnedStars = 0;
 
   var shutter = {
     x: WIDTH * 0.5,
@@ -103,6 +132,8 @@
   var capturedGallery = []; // captured silhouettes that fly to gold frames on the border
   var beltRespawnTimers = []; // 1s delay before a new silhouette appears on a belt
   var particles = [];
+  var floatingTexts = [];
+  var popupMessage = { text: "", timer: 0, duration: 1.4 };
   var nextSilId = 1;
 
   var keys = {};
@@ -123,7 +154,16 @@
         return { y: b.y, h: b.h, speed: b.speed, dir: b.dir, scroll: 0, flash: 0 };
       }),
       inks: src.inks.map(function (k) {
-        return { x: k.x, y: k.y, r: k.r, vx: k.vx, vy: k.vy, phase: k.phase };
+        return {
+          beltIndex: k.beltIndex,
+          x: k.x,
+          y: k.y,
+          r: k.r,
+          speed: k.speed,
+          cycleTime: k.cycleTime,
+          state: k.state,
+          phase: 0
+        };
       })
     };
   }
@@ -135,6 +175,8 @@
     capturedGallery = [];
     beltRespawnTimers = [];
     particles = [];
+    floatingTexts = [];
+    popupMessage.timer = 0;
     levelTransitionTimer = 0;
 
     if (!keepScore) {
@@ -142,9 +184,12 @@
     }
     stats.captured = 0;
     stats.misses = 0;
-    stats.ink = 1;
+    stats.ink = 0;
     stats.timeLeft = activeLevel.timeLimit !== null ? activeLevel.timeLimit : 0;
     stats.loseReason = "";
+    firstCaptureDone = false;
+    trainingSkipped = false;
+    lastEarnedStars = 0;
 
     shutter.beltIndex = 0;
     shutter.x = WIDTH * 0.5;
@@ -222,6 +267,23 @@
     });
   }
 
+  function addFloatingText(x, y, text, color) {
+    floatingTexts.push({
+      x: x,
+      y: y,
+      text: text,
+      color: color,
+      life: 0.95,
+      maxLife: 0.95
+    });
+  }
+
+  function showPopup(text, duration) {
+    popupMessage.text = text;
+    popupMessage.duration = duration || 1.4;
+    popupMessage.timer = popupMessage.duration;
+  }
+
   function addParticles(x, y, color, count, speed) {
     for (var i = 0; i < count; i++) {
       var a = Math.random() * Math.PI * 2;
@@ -248,68 +310,93 @@
     shutter.flashTimer = 0.14;
     shutter.shotCount += 1;
 
-    // Check ink smudge
+    // Check dark ink blot smudge (dark blot cancels capture and adds +10 ink)
+    var smudged = false;
     for (var k = 0; k < activeLevel.inks.length; k++) {
       var ink = activeLevel.inks[k];
+      if (ink.state !== "dark") continue;
       var ikdx = shutter.x - ink.x;
       var ikdy = shutter.y - ink.y;
-      if (ikdx * ikdx + ikdy * ikdy <= (shutter.radius + ink.r * 0.5) * (shutter.radius + ink.r * 0.5)) {
-        shutter.smudgeTimer = 0.85;
+      var touchR = shutter.radius + ink.r;
+      if (ikdx * ikdx + ikdy * ikdy <= touchR * touchR) {
+        smudged = true;
+        break;
       }
     }
 
-    // Capture condition:
-    // - normal capture: centers within 24px and iris radius within 8px of silhouette radius
-    // - sharp capture:  centers within 12px and iris radius within 4px of silhouette radius
     var capturedAny = false;
-    for (var i = silhouettes.length - 1; i >= 0; i--) {
-      var s = silhouettes[i];
-      var dx = s.x - shutter.x;
-      var dy = s.y - shutter.y;
-      var centerDist = Math.sqrt(dx * dx + dy * dy);
-      var radiusDiff = Math.abs(shutter.radius - s.radius);
-
-      if (centerDist <= 24 && radiusDiff <= 8) {
-        var isSharp = (centerDist <= 12 && radiusDiff <= 4);
-        var bonus = Math.round((isSharp ? 250 : 120) + s.light * 150);
-        stats.score += bonus;
-        stats.captured += 1;
-        stats.ink = Math.max(1, stats.ink - 5);
-        capturedAny = true;
-
-        // Fly silhouette to a gold frame slot on the page border
-        var slotIdx = capturedGallery.length;
-        var slotX = 260 + slotIdx * 44;
-        var slotY = HEIGHT - 30;
-        capturedGallery.push({
-          style: s.style,
-          x: s.x,
-          y: s.y,
-          startX: s.x,
-          startY: s.y,
-          targetX: slotX,
-          targetY: slotY,
-          progress: 0,
-          isSharp: isSharp
-        });
-
-        // New silhouette appears on that belt after 1 second
-        beltRespawnTimers[s.beltIndex] = 1.0;
-
-        addParticles(s.x, s.y, isSharp ? "#fff2b3" : "#f4cf6f", isSharp ? 22 : 16, isSharp ? 155 : 130);
-        silhouettes.splice(i, 1);
-      }
-    }
-
-    if (!capturedAny) {
-      // Miss shows a blurry smear, adds 8 ink, and silhouettes stay on the belt
-      shutter.smudgeTimer = 0.45;
-      stats.ink = Math.min(100, stats.ink + 8);
-      addParticles(shutter.x, shutter.y, "rgba(124, 29, 38, 0.55)", 8, 65);
+    if (smudged) {
+      shutter.smudgeTimer = 0.65;
+      stats.ink = Math.min(100, stats.ink + 10);
+      playTone(150, 75, 0.2, "square", 0.06);
+      addParticles(shutter.x, shutter.y, "#181826", 18, 130);
+      addFloatingText(shutter.x, shutter.y - shutter.radius - 6, "SMUDGED! +10 Ink", "#ff7c6e");
       if (stats.ink >= 100) {
         stats.loseReason = "Ink flooded the manuscript margins.";
+        playTone(180, 90, 0.45, "sawtooth", 0.08);
         state = GAME_STATE.LOSE;
         return;
+      }
+    } else {
+      playTone(520, 320, 0.07, "triangle", 0.05);
+      // Capture condition:
+      // - normal capture: centers within 24px and iris radius within 8px of silhouette radius (100 pts)
+      // - sharp capture:  centers within 12px and iris radius within 4px of silhouette radius (200 pts)
+      for (var i = silhouettes.length - 1; i >= 0; i--) {
+        var s = silhouettes[i];
+        var dx = s.x - shutter.x;
+        var dy = s.y - shutter.y;
+        var centerDist = Math.sqrt(dx * dx + dy * dy);
+        var radiusDiff = Math.abs(shutter.radius - s.radius);
+
+        if (centerDist <= 24 && radiusDiff <= 8) {
+          var isSharp = (centerDist <= 12 && radiusDiff <= 4);
+          var bonus = isSharp ? 200 : 100;
+          stats.score += bonus;
+          stats.captured += 1;
+          stats.ink = Math.max(0, stats.ink - 5);
+          firstCaptureDone = true;
+          capturedAny = true;
+
+          // Fly silhouette to a gold frame slot on the page border
+          var slotIdx = capturedGallery.length;
+          var slotX = 96 + (slotIdx % 16) * 44;
+          var slotY = HEIGHT - 42;
+          capturedGallery.push({
+            style: s.style,
+            x: s.x,
+            y: s.y,
+            startX: s.x,
+            startY: s.y,
+            targetX: slotX,
+            targetY: slotY,
+            progress: 0,
+            isSharp: isSharp
+          });
+
+          // New silhouette appears on that belt after 1 second
+          beltRespawnTimers[s.beltIndex] = 1.0;
+
+          playTone(isSharp ? 880 : 620, isSharp ? 1170 : 780, 0.16, "sine", 0.07);
+          addParticles(s.x, s.y, isSharp ? "#fff2b3" : "#f4cf6f", isSharp ? 22 : 16, isSharp ? 155 : 130);
+          addFloatingText(s.x, s.y - s.radius - 6, isSharp ? "SHARP! +200" : "CAPTURED +100", isSharp ? "#fff0a6" : "#f4cf6f");
+          silhouettes.splice(i, 1);
+        }
+      }
+
+      if (!capturedAny) {
+        // Miss shows a blurry smear, adds 8 ink, and silhouettes stay on the belt
+        shutter.smudgeTimer = 0.45;
+        stats.ink = Math.min(100, stats.ink + 8);
+        playTone(210, 140, 0.14, "triangle", 0.06);
+        addParticles(shutter.x, shutter.y, "rgba(124, 29, 38, 0.55)", 8, 65);
+        addFloatingText(shutter.x, shutter.y - shutter.radius - 6, "MISS +8 Ink", "#a82430");
+        if (stats.ink >= 100) {
+          stats.loseReason = "Ink flooded the manuscript margins.";
+          playTone(180, 90, 0.45, "sawtooth", 0.08);
+          state = GAME_STATE.LOSE;
+          return;
+        }
       }
     }
 
@@ -322,8 +409,26 @@
 
     // Check level clear / win
     if (stats.captured >= activeLevel.targetCaptures) {
+      // Time bonus on timed levels (+20 per second left)
+      if (activeLevel.timeLimit !== null) {
+        stats.score += Math.floor(stats.timeLeft) * 20;
+      }
+      // Stars: win = 1, ink <= 50 = 2, ink <= 20 = 3
+      var stars = 1;
+      if (stats.ink <= 50) stars = 2;
+      if (stats.ink <= 20) stars = 3;
+      lastEarnedStars = stars;
+      if (stars > (saveData.bestStars[currentLevelIndex] || 0)) {
+        saveData.bestStars[currentLevelIndex] = stars;
+      }
+      if (currentLevelIndex === 0 && saveData.unlockedLevel < 1) {
+        saveData.unlockedLevel = 1;
+      }
+      persistSave();
+      playTone(523, 784, 0.35, "sine", 0.08);
+
       if (currentLevelIndex + 1 < levels.length) {
-        levelTransitionTimer = 1.6;
+        levelTransitionTimer = 1.8;
         addParticles(WIDTH * 0.5, HEIGHT * 0.5, "#f5d47a", 28, 170);
       } else {
         state = GAME_STATE.WIN;
@@ -332,26 +437,30 @@
     }
   }
 
-  function playCreakSound() {
+  function playTone(freqStart, freqEnd, duration, type, vol) {
+    if (muted) return;
     try {
       var AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return;
       var ac = new AudioCtx();
       var osc = ac.createOscillator();
       var gain = ac.createGain();
-      osc.type = "sawtooth";
-      osc.frequency.setValueAtTime(110, ac.currentTime);
-      osc.frequency.linearRampToValueAtTime(68, ac.currentTime + 0.14);
-      osc.frequency.linearRampToValueAtTime(92, ac.currentTime + 0.24);
-      gain.gain.setValueAtTime(0.08, ac.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + 0.26);
+      osc.type = type || "sine";
+      osc.frequency.setValueAtTime(freqStart, ac.currentTime);
+      osc.frequency.linearRampToValueAtTime(freqEnd, ac.currentTime + duration);
+      gain.gain.setValueAtTime(vol || 0.07, ac.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + duration);
       osc.connect(gain);
       gain.connect(ac.destination);
       osc.start();
-      osc.stop(ac.currentTime + 0.27);
+      osc.stop(ac.currentTime + duration + 0.02);
     } catch (e) {
       // Audio optional
     }
+  }
+
+  function playCreakSound() {
+    playTone(110, 68, 0.24, "sawtooth", 0.07);
   }
 
   function reverseAdjacentBelts() {
@@ -371,6 +480,7 @@
 
     if (reversedCount > 0) {
       playCreakSound();
+      showPopup("Adjacent Belts Reversed!", 1.2);
     }
   }
 
@@ -448,6 +558,20 @@
 
   window.addEventListener("blur", clearHeldKeys);
 
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden && state === GAME_STATE.PLAYING) {
+      state = GAME_STATE.PAUSED;
+      clearHeldKeys();
+    }
+  });
+
+  canvas.addEventListener("wheel", function (evt) {
+    if (state !== GAME_STATE.PLAYING) return;
+    evt.preventDefault();
+    var delta = evt.deltaY > 0 ? -4 : 4;
+    shutter.radius = Math.max(shutter.minRadius, Math.min(shutter.maxRadius, shutter.radius + delta));
+  }, { passive: false });
+
   window.addEventListener("keydown", function (evt) {
     var code = evt.code;
     if (code === "Space" || code === "ArrowUp" || code === "ArrowDown" || code === "ArrowLeft" || code === "ArrowRight") {
@@ -456,6 +580,19 @@
 
     var isRepeat = evt.repeat;
     keys[code] = true;
+
+    if (code === "KeyM" && !isRepeat) {
+      muted = !muted;
+      showPopup(muted ? "Sound Muted" : "Sound On", 0.9);
+      return;
+    }
+
+    if (code === "KeyT" && !isRepeat && state === GAME_STATE.PLAYING && currentLevelIndex === 0) {
+      trainingSkipped = true;
+      firstCaptureDone = true;
+      showPopup("Training Skipped", 0.9);
+      return;
+    }
 
     if (code === "KeyP" || code === "Escape") {
       if (!isRepeat && (state === GAME_STATE.PLAYING || state === GAME_STATE.PAUSED)) {
@@ -507,6 +644,19 @@
         particles.splice(i, 1);
       }
     }
+
+    for (var t = floatingTexts.length - 1; t >= 0; t--) {
+      var ft = floatingTexts[t];
+      ft.y -= 36 * dt;
+      ft.life -= dt;
+      if (ft.life <= 0) {
+        floatingTexts.splice(t, 1);
+      }
+    }
+
+    if (popupMessage.timer > 0) {
+      popupMessage.timer = Math.max(0, popupMessage.timer - dt);
+    }
   }
 
   function update(dt) {
@@ -532,14 +682,33 @@
       return;
     }
 
-    // Slide aperture horizontally with A/D or Left/Right
+    // Slide aperture horizontally with A/D or Left/Right at 300 px/s
     var moveX = 0;
     if (keys["ArrowLeft"] || keys["KeyA"]) moveX -= 1;
     if (keys["ArrowRight"] || keys["KeyD"]) moveX += 1;
 
     if (moveX !== 0) {
-      var kSpeed = 420;
-      shutter.x += moveX * kSpeed * dt;
+      shutter.x += moveX * 300 * dt;
+    } else if (mouse.inside) {
+      // Mouse picks nearest belt and slides aperture keeping 300 px/s limit
+      var nearestIdx = 0;
+      var nearestDist = Infinity;
+      for (var nb = 0; nb < activeLevel.belts.length; nb++) {
+        var bcy = activeLevel.belts[nb].y + activeLevel.belts[nb].h * 0.5;
+        var bd = Math.abs(mouse.y - bcy);
+        if (bd < nearestDist) {
+          nearestDist = bd;
+          nearestIdx = nb;
+        }
+      }
+      shutter.beltIndex = nearestIdx;
+      var mdx = mouse.x - shutter.x;
+      var maxStep = 300 * dt;
+      if (Math.abs(mdx) > maxStep) {
+        shutter.x += (mdx > 0 ? 1 : -1) * maxStep;
+      } else {
+        shutter.x = mouse.x;
+      }
     }
 
     // Smoothly align vertically to the selected belt (W/S or Up/Down)
@@ -582,20 +751,21 @@
       if (belt.flash > 0) belt.flash = Math.max(0, belt.flash - dt);
     }
 
-    // Update moving ink (Level 2)
+    // Update moving ink blots on each belt (Level 2)
+    // Moves against the belt at 40 px/s; cycle: dark 3s, fading 1s, gone 2s
     for (var k = 0; k < activeLevel.inks.length; k++) {
       var ink = activeLevel.inks[k];
-      ink.x += ink.vx * dt;
-      ink.y += ink.vy * dt;
+      var iBelt = activeLevel.belts[ink.beltIndex];
+      ink.x += (-iBelt.dir) * ink.speed * dt;
+      ink.y = iBelt.y + iBelt.h * 0.5;
+      if (ink.x - ink.r > PAGE.x + PAGE.w) ink.x = PAGE.x - ink.r;
+      if (ink.x + ink.r < PAGE.x) ink.x = PAGE.x + PAGE.w + ink.r;
+
       ink.phase += dt * 2.2;
-      if (ink.x - ink.r < PAGE.x + 12 || ink.x + ink.r > PAGE.x + PAGE.w - 12) {
-        ink.vx *= -1;
-        ink.x = Math.max(PAGE.x + 12 + ink.r, Math.min(PAGE.x + PAGE.w - 12 - ink.r, ink.x));
-      }
-      if (ink.y - ink.r < PAGE.y + 12 || ink.y + ink.r > PAGE.y + PAGE.h - 12) {
-        ink.vy *= -1;
-        ink.y = Math.max(PAGE.y + 12 + ink.r, Math.min(PAGE.y + PAGE.h - 12 - ink.r, ink.y));
-      }
+      ink.cycleTime = (ink.cycleTime + dt) % 6.0;
+      if (ink.cycleTime < 3.0) ink.state = "dark";
+      else if (ink.cycleTime < 4.0) ink.state = "fading";
+      else ink.state = "gone";
     }
 
     // Respawn a new silhouette on a belt 1 second after its previous one was captured
@@ -634,17 +804,11 @@
         s.x = PAGE.x + PAGE.w + s.radius;
       }
 
-      var drain = s.fadeRate;
-      // Moving ink accelerates light drain
-      for (var m = 0; m < activeLevel.inks.length; m++) {
-        var blob = activeLevel.inks[m];
-        var dx = s.x - blob.x;
-        var dy = s.y - blob.y;
-        if (dx * dx + dy * dy <= (blob.r + s.radius * 0.6) * (blob.r + s.radius * 0.6)) {
-          drain *= 2.4;
-        }
+      // Level 1 training: do not fade light until first capture
+      var shouldFade = (currentLevelIndex > 0) || firstCaptureDone || trainingSkipped;
+      if (shouldFade) {
+        s.light -= s.fadeRate * dt;
       }
-      s.light -= drain * dt;
 
       // Miss only when light fades completely
       if (s.light <= 0) {
@@ -945,11 +1109,16 @@
     if (!activeLevel) return;
     for (var i = 0; i < activeLevel.inks.length; i++) {
       var ink = activeLevel.inks[i];
+      if (ink.state === "gone") continue;
+      var inkAlpha = ink.state === "fading"
+        ? 0.78 * (1 - (ink.cycleTime - 3.0))
+        : 0.86;
       ctx.save();
       ctx.translate(ink.x, ink.y);
+      ctx.globalAlpha = Math.max(0.08, inkAlpha);
 
       // Organic dark ink blot body
-      ctx.fillStyle = "rgba(22, 24, 38, 0.84)";
+      ctx.fillStyle = "#161826";
       ctx.beginPath();
       for (var a = 0; a < 12; a++) {
         var ang = (a / 12) * Math.PI * 2;
@@ -965,14 +1134,14 @@
       // Splatter droplets
       for (var sp = 0; sp < 4; sp++) {
         var sa = ink.phase * 0.35 + sp * (Math.PI * 0.5);
-        var sr = ink.r + 7 + Math.sin(ink.phase + sp) * 3;
+        var sr = ink.r + 6 + Math.sin(ink.phase + sp) * 2.5;
         ctx.beginPath();
-        ctx.arc(Math.cos(sa) * sr, Math.sin(sa) * sr, 4 + (sp % 2) * 2, 0, Math.PI * 2);
+        ctx.arc(Math.cos(sa) * sr, Math.sin(sa) * sr, 3.5 + (sp % 2) * 1.5, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      ctx.strokeStyle = "rgba(212, 166, 68, 0.38)";
-      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = ink.state === "dark" ? "rgba(168, 36, 48, 0.7)" : "rgba(212, 166, 68, 0.35)";
+      ctx.lineWidth = 1.4;
       ctx.stroke();
       ctx.restore();
     }
@@ -1060,9 +1229,24 @@
       ctx.fill();
     }
 
-    // Gold leaf inner bezel
-    ctx.strokeStyle = shutter.shotCount === 2 ? "#ffe07d" : "#e2b955";
-    ctx.lineWidth = 3;
+    // Detect danger: iris overlapping a dark ink blot turns edge black
+    var overDarkInk = false;
+    if (activeLevel) {
+      for (var di = 0; di < activeLevel.inks.length; di++) {
+        var dink = activeLevel.inks[di];
+        if (dink.state !== "dark") continue;
+        var ddx = shutter.x - dink.x;
+        var ddy = shutter.y - dink.y;
+        if (ddx * ddx + ddy * ddy <= (shutter.radius + dink.r) * (shutter.radius + dink.r)) {
+          overDarkInk = true;
+          break;
+        }
+      }
+    }
+
+    // Gold leaf inner bezel (turns black when over a dark ink blot)
+    ctx.strokeStyle = overDarkInk ? "#0b0b10" : (shutter.shotCount === 2 ? "#ffe07d" : "#e2b955");
+    ctx.lineWidth = overDarkInk ? 4 : 3;
     ctx.beginPath();
     ctx.arc(0, 0, shutter.radius, 0, Math.PI * 2);
     ctx.stroke();
@@ -1105,36 +1289,91 @@
     }
   }
 
+  function drawFloatingTexts() {
+    ctx.save();
+    ctx.textAlign = "center";
+    for (var i = 0; i < floatingTexts.length; i++) {
+      var ft = floatingTexts[i];
+      var a = Math.max(0, ft.life / ft.maxLife);
+      ctx.globalAlpha = a;
+      ctx.font = "700 16px Georgia, serif";
+      ctx.fillStyle = "#1d140e";
+      ctx.fillText(ft.text, ft.x + 1, ft.y + 1);
+      ctx.fillStyle = ft.color;
+      ctx.fillText(ft.text, ft.x, ft.y);
+    }
+    ctx.restore();
+  }
+
+  function drawPopup() {
+    if (popupMessage.timer <= 0) return;
+    var a = Math.min(1, popupMessage.timer / 0.35);
+    ctx.save();
+    ctx.globalAlpha = a;
+    var pw = 320;
+    var ph = 36;
+    var px = (WIDTH - pw) * 0.5;
+    var py = 74;
+    ctx.fillStyle = "rgba(42, 27, 16, 0.9)";
+    ctx.fillRect(px, py, pw, ph);
+    ctx.strokeStyle = "#e2b955";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(px, py, pw, ph);
+    ctx.fillStyle = "#f9e8be";
+    ctx.font = "700 15px Georgia, serif";
+    ctx.textAlign = "center";
+    ctx.fillText(popupMessage.text, WIDTH * 0.5, py + 23);
+    ctx.restore();
+  }
+
   function drawHUD() {
     if (!activeLevel) return;
     ctx.save();
-    ctx.fillStyle = "#3a2514";
-    ctx.font = "700 18px Georgia, serif";
-    ctx.textAlign = "left";
-    ctx.fillText(activeLevel.folio + " — " + activeLevel.name, 36, 40);
 
-    ctx.textAlign = "right";
-    ctx.font = "600 14px system-ui, -apple-system, sans-serif";
-    ctx.fillStyle = "#4d3219";
-    var rightText = "Captured: " + stats.captured + "/" + activeLevel.targetCaptures +
-      "   ·   Ink: " + Math.round(stats.ink) + "/100";
-    if (activeLevel.timeLimit !== null) {
-      rightText += "   ·   Time: " + Math.ceil(stats.timeLeft) + "s";
-    }
-    ctx.fillText(rightText, WIDTH - 36, 39);
+    // Top bar background (60px tall)
+    ctx.fillStyle = "rgba(42, 27, 16, 0.9)";
+    ctx.fillRect(0, 0, WIDTH, HUD_HEIGHT);
+    ctx.strokeStyle = "#d4a644";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, HUD_HEIGHT);
+    ctx.lineTo(WIDTH, HUD_HEIGHT);
+    ctx.stroke();
 
-    // Bottom margin: 3 small wax seals counting every snap (hit or miss)
+    // 1. Level & Captured/Needed
     ctx.textAlign = "left";
+    ctx.fillStyle = "#f9e8be";
+    ctx.font = "700 15px Georgia, serif";
+    ctx.fillText(activeLevel.folio, 24, 26);
+    ctx.fillStyle = "#e2b955";
     ctx.font = "600 13px system-ui, -apple-system, sans-serif";
-    ctx.fillStyle = "#5c3b1e";
-    ctx.fillText("Reversal Seals:", 36, HEIGHT - 28);
+    ctx.fillText("Captured " + stats.captured + "/" + activeLevel.targetCaptures, 24, 46);
+
+    // 2. Ink meter bar
+    ctx.fillStyle = "#f0d9a8";
+    ctx.font = "600 12px system-ui, -apple-system, sans-serif";
+    ctx.fillText("Ink " + Math.round(stats.ink) + "/100", 210, 24);
+    ctx.fillStyle = "rgba(255, 255, 255, 0.16)";
+    ctx.fillRect(210, 32, 130, 12);
+    var inkFill = Math.max(0, Math.min(1, stats.ink / 100));
+    ctx.fillStyle = stats.ink > 70 ? "#a82430" : "#1d3a6e";
+    ctx.fillRect(210, 32, 130 * inkFill, 12);
+    ctx.strokeStyle = "#d4a644";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(210, 32, 130, 12);
+
+    // 3. Three snap wax seals
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#f0d9a8";
+    ctx.font = "600 12px system-ui, -apple-system, sans-serif";
+    ctx.fillText("Seals", 456, 22);
     for (var p = 0; p < 3; p++) {
-      var px = 152 + p * 24;
-      var py = HEIGHT - 33;
+      var px = 428 + p * 28;
+      var py = 38;
       var filled = p < shutter.shotCount;
       ctx.save();
       ctx.translate(px, py);
-      ctx.fillStyle = filled ? "#7c1d26" : "rgba(124, 29, 38, 0.16)";
+      ctx.fillStyle = filled ? "#9e232e" : "rgba(249, 232, 190, 0.16)";
       ctx.beginPath();
       for (var l = 0; l <= 16; l++) {
         var la = (l / 16) * Math.PI * 2;
@@ -1146,16 +1385,38 @@
       }
       ctx.closePath();
       ctx.fill();
-      ctx.strokeStyle = filled ? "#f2cf72" : "#5c3b1e";
+      ctx.strokeStyle = filled ? "#ffe07d" : "#b89358";
       ctx.lineWidth = 1.4;
       ctx.stroke();
       ctx.restore();
     }
 
+    // 4. Score
     ctx.textAlign = "right";
-    ctx.fillStyle = "#4d3219";
-    ctx.font = "600 14px Georgia, serif";
-    ctx.fillText("Score: " + stats.score, WIDTH - 36, HEIGHT - 28);
+    ctx.fillStyle = "#f0d9a8";
+    ctx.font = "600 12px system-ui, -apple-system, sans-serif";
+    ctx.fillText("SCORE", WIDTH - 140, 24);
+    ctx.fillStyle = "#ffe07d";
+    ctx.font = "700 18px Georgia, serif";
+    ctx.fillText(String(stats.score), WIDTH - 140, 46);
+
+    // 5. Timer space
+    ctx.fillStyle = "#f0d9a8";
+    ctx.font = "600 12px system-ui, -apple-system, sans-serif";
+    ctx.fillText("TIMER", WIDTH - 28, 24);
+    ctx.fillStyle = (activeLevel.timeLimit !== null && stats.timeLeft <= 10) ? "#ff7c6e" : "#f9e8be";
+    ctx.font = "700 18px Georgia, serif";
+    var timerLabel = activeLevel.timeLimit !== null ? Math.ceil(stats.timeLeft) + "s" : "∞";
+    ctx.fillText(timerLabel, WIDTH - 28, 46);
+
+    // Bottom key hint bar
+    ctx.textAlign = "center";
+    ctx.fillStyle = "rgba(42, 27, 16, 0.85)";
+    ctx.fillRect(0, HEIGHT - 24, WIDTH, 24);
+    ctx.fillStyle = "#f0d9a8";
+    ctx.font = "600 11px system-ui, -apple-system, sans-serif";
+    ctx.fillText("W/S Belt  ·  A/D Slide  ·  Q/E Iris  ·  Space Snap  ·  P Pause  ·  R Restart", WIDTH * 0.5, HEIGHT - 8);
+
     ctx.restore();
   }
 
@@ -1196,8 +1457,10 @@
       drawInkHazards();
       drawShutter();
       drawParticles();
+      drawFloatingTexts();
       drawCapturedFrames();
       drawHUD();
+      drawPopup();
 
       if (levelTransitionTimer > 0) {
         drawOverlay("Folio I Complete", "Entering Folio II — The Inkwell Scriptorium", "Get ready...");
@@ -1244,7 +1507,9 @@
     if (state === GAME_STATE.PAUSED) {
       drawOverlay("PAUSED", "Folio held in suspension", "PRESS P, ESC, OR CLICK TO RESUME");
     } else if (state === GAME_STATE.WIN) {
-      drawOverlay("MANUSCRIPT PRESERVED", "Final Score: " + stats.score, "CLICK OR PRESS SPACE TO PLAY AGAIN");
+      var starStr = "";
+      for (var st = 0; st < 3; st++) starStr += st < lastEarnedStars ? "★" : "☆";
+      drawOverlay("MANUSCRIPT PRESERVED", starStr + "   Final Score: " + stats.score, "CLICK, ENTER, OR R TO PLAY AGAIN");
     } else if (state === GAME_STATE.LOSE) {
       drawOverlay("INK SPILLED", stats.loseReason + "  Score: " + stats.score, "CLICK, R, OR SPACE TO TRY AGAIN");
     }
